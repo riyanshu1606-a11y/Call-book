@@ -1,7 +1,7 @@
 const calls=[["916299418853","07:34 pm","missed"],["919576278211","07:33 pm","missed"],["917392011913","07:32 pm","missed"],["917549397953","07:30 pm","missed"],["916207639115","07:29 pm","missed"],["919508339748","07:27 pm","missed"],["917400833224","07:25 pm","missed"],["918825257181","07:25 pm","missed"],["9521794435","06:48 pm","outgoing"],["8228876785","06:12 pm","incoming"]];
 let generatedCalls=[];
 let deviceCalls=[];
-const NativeCallLog=window.Capacitor?.registerPlugin?window.Capacitor.registerPlugin("CallLog"):null;
+const NativeCallLog=window.Capacitor?.Plugins?.CallLog||(window.Capacitor?.registerPlugin?window.Capacitor.registerPlugin("CallLog"):null);
 async function loadDeviceCalls(){if(!NativeCallLog)return;try{const p=await NativeCallLog.checkPermission();if(p.granted!==true){const asked=await NativeCallLog.requestPermission();if(asked.granted!==true)return;}const result=await NativeCallLog.getCalls({limit:500});deviceCalls=(result.calls||[]).map(c=>[c.number||"Unknown",c.time||"",c.type||"incoming",c.duration||"",false,Number(c.timestamp)||0]);if(screen==="recents")render();}catch(e){console.warn("Device call history unavailable",e);}}
 const contacts=[["Aarav Kumar","9876543210"],["Anshu","9123456780"],["Aman","9012345678"],["Aniket","9988776655"],["Rishit","9090909090"],["Sanohar","9876501234"]];
 const view=document.querySelector("#view"),title=document.querySelector("#screen-title"),tabs=document.querySelector("#recent-tabs"),fab=document.querySelector("#dial-fab");let screen="recents",filter="all",dial="";
