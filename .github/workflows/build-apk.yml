@@ -42,6 +42,85 @@ jobs:
         run: npx cap add android
       - name: Sync web app
         run: npx cap sync android
+      - name: Add native Android call history access
+        run: |
+          mkdir -p android/app/src/main/java/com/callbook/app
+          cat > android/app/src/main/java/com/callbook/app/CallLogPlugin.java <<'EOF'
+          package com.callbook.app;
+
+          import android.Manifest;
+          import android.database.Cursor;
+          import android.provider.CallLog;
+          import com.getcapacitor.*;
+          import com.getcapacitor.annotation.*;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+
+          @CapacitorPlugin(name = "CallLog", permissions = {
+            @Permission(alias = "calllog", strings = { Manifest.permission.READ_CALL_LOG })
+          })
+          public class CallLogPlugin extends Plugin {
+            @PluginMethod public void checkPermission(PluginCall call) {
+              JSObject ret = new JSObject();
+              ret.put("granted", getPermissionState("calllog") == PermissionState.GRANTED);
+              call.resolve(ret);
+            }
+            @PluginMethod public void requestPermission(PluginCall call) {
+              if (getPermissionState("calllog") == PermissionState.GRANTED) {
+                JSObject ret = new JSObject(); ret.put("granted", true); call.resolve(ret); return;
+              }
+              requestPermissionForAlias("calllog", call, "permissionCallback");
+            }
+            @PermissionCallback private void permissionCallback(PluginCall call) {
+              JSObject ret = new JSObject();
+              ret.put("granted", getPermissionState("calllog") == PermissionState.GRANTED);
+              call.resolve(ret);
+            }
+            @PluginMethod public void getCalls(PluginCall call) {
+              if (getPermissionState("calllog") != PermissionState.GRANTED) {
+                call.reject("Call log permission not granted"); return;
+              }
+              int limit = Math.max(1, Math.min(call.getInt("limit", 500), 2000));
+              JSONArray rows = new JSONArray();
+              String[] projection = { CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls.TYPE, CallLog.Calls.DURATION };
+              try (Cursor c = getContext().getContentResolver().query(CallLog.Calls.CONTENT_URI, projection, null, null, CallLog.Calls.DATE + " DESC")) {
+                if (c != null) while (c.moveToNext() && rows.length() < limit) {
+                  long timestamp = c.getLong(1);
+                  int kind = c.getInt(2);
+                  String type = kind == CallLog.Calls.MISSED_TYPE || kind == CallLog.Calls.REJECTED_TYPE ? "missed" : kind == CallLog.Calls.OUTGOING_TYPE ? "outgoing" : "incoming";
+                  long seconds = c.getLong(3);
+                  JSONObject row = new JSONObject();
+                  row.put("number", c.getString(0)); row.put("timestamp", timestamp);
+                  row.put("time", new java.text.SimpleDateFormat("MMM d, hh:mm a", java.util.Locale.getDefault()).format(new java.util.Date(timestamp)));
+                  row.put("type", type); row.put("duration", seconds > 0 ? (seconds / 60) + ":" + String.format(java.util.Locale.US, "%02d", seconds % 60) : "");
+                  rows.put(row);
+                }
+                JSObject ret = new JSObject(); ret.put("calls", rows); call.resolve(ret);
+              } catch (Exception e) { call.reject("Unable to read call history", e); }
+            }
+          }
+          EOF
+          cat > android/app/src/main/java/com/callbook/app/MainActivity.java <<'EOF'
+          package com.callbook.app;
+          import com.getcapacitor.BridgeActivity;
+          public class MainActivity extends BridgeActivity {
+            @Override public void onCreate(android.os.Bundle savedInstanceState) {
+              registerPlugin(CallLogPlugin.class);
+              super.onCreate(savedInstanceState);
+            }
+          }
+          EOF
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('android/app/src/main/AndroidManifest.xml')
+          s=p.read_text()
+          permission='    <uses-permission android:name="android.permission.READ_CALL_LOG" />\\n'
+          if 'android.permission.READ_CALL_LOG' not in s:
+              s=s.replace('<manifest', '<manifest', 1)
+              pos=s.find('>', s.find('<manifest'))+1
+              s=s[:pos]+'\\n'+permission+s[pos:]
+              p.write_text(s)
+          PY
       - name: Build debug APK
         run: |
           cd android
